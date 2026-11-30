@@ -119,13 +119,15 @@ fun Campo(label: String, valor: String, onChange: (String) -> Unit, numerico: Bo
 @Composable
 fun App() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var verCalc by rememberSaveable { mutableStateOf(false) }
     var cidade by rememberSaveable { mutableStateOf("") }
-    var lavouraAberta by rememberSaveable { mutableStateOf<String?>(null) }
+    var propAberta by rememberSaveable { mutableStateOf<String?>(null) }
+    var talhaoAberto by rememberSaveable { mutableStateOf<String?>(null) }
     var apoioSub by rememberSaveable { mutableIntStateOf(0) }
     val itens = listOf(
         "Início" to Icons.Default.Home,
-        "Calculadora" to Icons.Default.Build,
-        "Lavouras" to Icons.Default.Create,
+        "Propriedades" to Icons.Default.Create,
+        "Painel" to Icons.Default.Info,
         "Clima" to Icons.Default.DateRange,
         "Apoio" to Icons.Default.Person,
     )
@@ -144,7 +146,10 @@ fun App() {
                 itens.forEachIndexed { i, (nome, icone) ->
                     NavigationBarItem(
                         selected = tab == i,
-                        onClick = { tab = i },
+                        onClick = {
+                            tab = i
+                            verCalc = false
+                        },
                         icon = { Icon(icone, nome) },
                         label = { Text(nome, maxLines = 1, fontSize = 10.sp) },
                     )
@@ -153,12 +158,31 @@ fun App() {
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            when (tab) {
-                0 -> InicioTela(onIr = { tab = it }, onApoio = { apoioSub = it; tab = 4 })
-                1 -> CalculadoraTela(cidade) { id -> lavouraAberta = id; tab = 2 }
-                2 -> LavourasTela(lavouraAberta, { lavouraAberta = it }) { tab = 1 }
-                3 -> ClimaTela(cidade) { cidade = it }
-                else -> ApoioTela(apoioSub, { apoioSub = it }, cidade) { cidade = it }
+            if (verCalc) {
+                Column(Modifier.fillMaxSize()) {
+                    TextButton(onClick = { verCalc = false }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text("← Voltar")
+                    }
+                    Box(Modifier.weight(1f)) {
+                        CalculadoraTela(cidade) { pid, tid ->
+                            propAberta = pid
+                            talhaoAberto = tid
+                            verCalc = false
+                            tab = 1
+                        }
+                    }
+                }
+            } else {
+                when (tab) {
+                    0 -> InicioTela(onIr = { tab = it }, onApoio = { apoioSub = it; tab = 4 }, onCalc = { verCalc = true })
+                    1 -> PropriedadesTela(propAberta, talhaoAberto, { p, t -> propAberta = p; talhaoAberto = t }) {
+                        tab = 0
+                        verCalc = true
+                    }
+                    2 -> PainelTela()
+                    3 -> ClimaTela(cidade) { cidade = it }
+                    else -> ApoioTela(apoioSub, { apoioSub = it }, cidade) { cidade = it }
+                }
             }
         }
     }
@@ -191,29 +215,33 @@ fun Atalho(titulo: String, sub: String, icone: ImageVector, onClick: () -> Unit)
 }
 
 @Composable
-fun InicioTela(onIr: (Int) -> Unit, onApoio: (Int) -> Unit) {
+fun InicioTela(onIr: (Int) -> Unit, onApoio: (Int) -> Unit, onCalc: () -> Unit) {
     val ctx = LocalContext.current
+    var editarPerfil by remember { mutableStateOf(false) }
+    val nome = Repo.produtor.nome
     Tela {
-        Titulo("Olá, produtor! ☕")
-        Text("Simule sua lavoura, registre custos e colheitas, acompanhe a chuva, fale com agrônomos e encontre insumos, tudo em um só lugar.")
+        Titulo(if (nome.isBlank()) "Olá, produtor! ☕" else "Olá, " + nome + "! ☕")
         BannerCafe()
-        Atalho("Calculadora de lavoura", "Pés, adubo e investimento", Icons.Default.Build) { onIr(1) }
-        Atalho("Minhas lavouras", "Histórico e custos, do plantio à colheita", Icons.Default.Create) { onIr(2) }
+        Atalho("Minhas propriedades", "Propriedades, talhões, produção e custos", Icons.Default.Create) { onIr(1) }
+        Atalho("Painel de indicadores", "Produtividade, custos e comparação de safras", Icons.Default.Info) { onIr(2) }
+        Atalho("Calculadora de lavoura", "Simule pés, adubo e investimento", Icons.Default.Build) { onCalc() }
         Atalho("Chuva da minha lavoura", "Histórico de 12 meses e previsão", Icons.Default.DateRange) { onIr(3) }
         Atalho("Agrônomos e profissionais", "Orientação técnica por WhatsApp", Icons.Default.Person) { onApoio(0) }
         Atalho("Lojas de insumos", "Lojas cadastradas e agropecuárias perto de você", Icons.Default.ShoppingCart) { onApoio(1) }
         Atalho("Financiamento", "Contatos de gerentes de crédito rural", Icons.Default.Info) { onApoio(2) }
+        OutlinedButton(onClick = { editarPerfil = true }, modifier = Modifier.fillMaxWidth()) { Text("Meu perfil") }
         Titulo("Biblioteca técnica")
         LINKS.forEach { (t, u) ->
             OutlinedButton(onClick = { abrir(ctx, u) }, modifier = Modifier.fillMaxWidth()) { Text(t) }
         }
     }
+    if (editarPerfil) ProdutorDialog(onFechar = { editarPerfil = false })
 }
 
 // ---------- Calculadora ----------
 
 @Composable
-fun CalculadoraTela(cidade: String, onSalva: (String) -> Unit) {
+fun CalculadoraTela(cidade: String, onSalva: (String, String) -> Unit) {
     val ctx = LocalContext.current
     var area by rememberSaveable { mutableStateOf("10000") }
     var morro by rememberSaveable { mutableStateOf(false) }
@@ -314,7 +342,7 @@ fun CalculadoraTela(cidade: String, onSalva: (String) -> Unit) {
             Button(
                 onClick = { salvando = true },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Salvar como lavoura (iniciar histórico)") }
+            ) { Text("Salvar como talhão") }
         }
 
         Text(
@@ -326,24 +354,15 @@ fun CalculadoraTela(cidade: String, onSalva: (String) -> Unit) {
 
     val rAtual = resultado
     if (salvando && rAtual != null) {
-        SalvarLavouraDialog(
-            nomeInicial = "${v.nome} ${Repo.lavouras.size + 1}",
+        SalvarTalhaoDialog(
+            nomeInicial = v.nome,
             onFechar = { salvando = false },
-            onSalvar = { nome ->
-                val nova = Lavoura(
-                    id = UUID.randomUUID().toString(),
-                    nome = nome,
-                    cidade = cidade,
-                    criadaEm = LocalDate.now().toString(),
-                    areaM2 = area.toNum() ?: 0.0,
-                    variedade = v.nome,
-                    pesPlanejados = rAtual.pes,
-                    custoPlanejado = (rAtual.custoMudas ?: 0.0) + (rAtual.custoAdubo ?: 0.0),
-                    lancamentos = emptyList(),
+            onSalvar = { nomeT, propId, nomeProp ->
+                val ids = criarTalhaoDaSimulacao(
+                    nomeT, propId, nomeProp, cidade, area.toNum() ?: 0.0, morro, mecanica, v.nome, rAtual.pes,
                 )
-                Repo.adicionarLavoura(nova)
                 salvando = false
-                onSalva(nova.id)
+                onSalva(ids.first, ids.second)
             },
         )
     }
@@ -364,6 +383,18 @@ fun ClimaTela(cidade: String, onCidade: (String) -> Unit) {
 
     Tela {
         Titulo("Chuva da minha lavoura")
+        if (Repo.propriedades.any { it.cidade.isNotBlank() }) {
+            Text("Usar a localização de:", style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Repo.propriedades.filter { it.cidade.isNotBlank() }.forEach { pr ->
+                    FilterChip(
+                        selected = cidade == pr.cidade,
+                        onClick = { onCidade(pr.cidade) },
+                        label = { Text(pr.nome) },
+                    )
+                }
+            }
+        }
         Campo("Cidade (ex.: Machado)", cidade, onCidade, numerico = false)
         Button(
             modifier = Modifier.fillMaxWidth(),
