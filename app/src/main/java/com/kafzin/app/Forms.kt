@@ -9,40 +9,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import java.time.LocalDate
-
-@Composable
-fun Opcoes(opcoes: List<String>, selecionado: String, onSel: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        opcoes.forEach { o ->
-            FilterChip(selected = selecionado == o, onClick = { onSel(o) }, label = { Text(o) })
-        }
-    }
-}
-
-@Composable
-fun OpcoesMulti(opcoes: List<String>, selecionados: Set<String>, onChange: (Set<String>) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        opcoes.forEach { o ->
-            FilterChip(
-                selected = o in selecionados,
-                onClick = { onChange(if (o in selecionados) selecionados - o else selecionados + o) },
-                label = { Text(o) },
-            )
-        }
-    }
-}
-
-@Composable
-fun SeletorTalhao(prop: Propriedade, talhaoId: String?, onSel: (String?) -> Unit) {
-    Text("Talhão", fontWeight = FontWeight.Bold)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = talhaoId == null, onClick = { onSel(null) }, label = { Text("Toda a propriedade") })
-        Repo.talhoesDe(prop.id).forEach { t ->
-            FilterChip(selected = talhaoId == t.id, onClick = { onSel(t.id) }, label = { Text(t.nome) })
-        }
-    }
-}
+import kotlinx.coroutines.launch
 
 @Composable
 fun Dialogo(
@@ -52,18 +26,43 @@ fun Dialogo(
     onFechar: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onFechar,
-        title = { Text(titulo) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                content()
-                erro?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    Dialog(onDismissRequest = onFechar, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onFechar) { Text("Cancelar") }
+                    Text(
+                        titulo,
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Button(onClick = onConfirmar) { Text("Salvar") }
+                }
+                HorizontalDivider()
+                if (erro != null) {
+                    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer) {
+                        Text(
+                            erro,
+                            Modifier.padding(12.dp),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    content()
+                }
             }
-        },
-        confirmButton = { Button(onClick = onConfirmar) { Text("Salvar") } },
-        dismissButton = { TextButton(onClick = onFechar) { Text("Cancelar") } },
-    )
+        }
+    }
 }
 
 @Composable
@@ -106,6 +105,12 @@ fun PropriedadeDialog(inicial: Propriedade?, onSalvar: (Propriedade) -> Unit, on
     var responsavel by remember { mutableStateOf(inicial?.responsavel ?: Repo.produtor.nome) }
     var telefone by remember { mutableStateOf(inicial?.telefone ?: Repo.produtor.telefone) }
     var email by remember { mutableStateOf(inicial?.email ?: Repo.produtor.email) }
+    var areaTotal by remember { mutableStateOf(inicial?.areaTotalHa?.let { num(it) } ?: "") }
+    var posse by remember { mutableStateOf(inicial?.posse ?: "") }
+    var docOk by remember { mutableStateOf(inicial?.documentacaoOk ?: false) }
+    var certs by remember { mutableStateOf((inicial?.certificacoes ?: emptyList()).toSet()) }
+    var coop by remember { mutableStateOf(inicial?.cooperativa ?: "") }
+    var rendaPct by remember { mutableStateOf(inicial?.rendaCafePct?.toString() ?: "") }
     var descricao by remember { mutableStateOf(inicial?.descricao ?: "") }
     var erro by remember { mutableStateOf<String?>(null) }
     Dialogo(if (inicial == null) "Nova propriedade" else "Editar propriedade", erro, onConfirmar = {
@@ -116,6 +121,12 @@ fun PropriedadeDialog(inicial: Propriedade?, onSalvar: (Propriedade) -> Unit, on
                 Propriedade(
                     inicial?.id ?: novoId(), nome.trim(), cidade.trim(), estado.trim(), pais.trim(),
                     responsavel.trim(), telefone.trim(), email.trim(), descricao.trim(),
+                    areaTotalHa = areaTotal.toNum(),
+                    posse = posse,
+                    documentacaoOk = docOk,
+                    certificacoes = certs.toList(),
+                    cooperativa = coop.trim(),
+                    rendaCafePct = rendaPct.trim().toIntOrNull()?.coerceIn(0, 100),
                 )
             )
         }
@@ -128,12 +139,26 @@ fun PropriedadeDialog(inicial: Propriedade?, onSalvar: (Propriedade) -> Unit, on
         Campo("Telefone", telefone, { telefone = it }, numerico = false)
         Campo("E-mail", email, { email = it }, numerico = false)
         Campo("Descrição (opcional)", descricao, { descricao = it }, numerico = false)
+        Secao("Terra, certificações e mercado")
+        Campo("Área total da propriedade (ha)", areaTotal, { areaTotal = it })
+        Text("Posse da terra", fontWeight = FontWeight.Bold)
+        Opcoes(POSSES, posse) { posse = it }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(checked = docOk, onCheckedChange = { docOk = it })
+            Text("Documentação da terra regularizada (matrícula, CAR)")
+        }
+        Text("Certificações", fontWeight = FontWeight.Bold)
+        OpcoesMulti(CERTIFICACOES, certs) { certs = it }
+        Campo("Cooperativa ou associação de produtores", coop, { coop = it }, numerico = false)
+        Campo("% da renda da família que vem do café", rendaPct, { rendaPct = it })
     }
 }
 
 // ---------- RF-03 / RF-04 Talhão ----------
 @Composable
 fun TalhaoDialog(prop: Propriedade, inicial: Talhao?, onSalvar: (Talhao) -> Unit, onFechar: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     var nome by remember { mutableStateOf(inicial?.nome ?: "") }
     var cidade by remember { mutableStateOf(inicial?.cidade ?: prop.cidade) }
     var estado by remember { mutableStateOf(inicial?.estado ?: prop.estado) }
@@ -148,6 +173,9 @@ fun TalhaoDialog(prop: Propriedade, inicial: Talhao?, onSalvar: (Talhao) -> Unit
     var ano by remember { mutableStateOf(inicial?.anoPlantio?.toString() ?: "") }
     var irrigado by remember { mutableStateOf(inicial?.irrigado ?: false) }
     var qualidade by remember { mutableStateOf(inicial?.qualidade ?: "") }
+    var altitude by remember { mutableStateOf(inicial?.altitudeM?.toString() ?: "") }
+    var sombra by remember { mutableStateOf(inicial?.sombraPct?.toString() ?: "") }
+    var consorcio by remember { mutableStateOf(inicial?.consorcio ?: "") }
     var obs by remember { mutableStateOf(inicial?.obs ?: "") }
     var erro by remember { mutableStateOf<String?>(null) }
 
@@ -177,6 +205,9 @@ fun TalhaoDialog(prop: Propriedade, inicial: Talhao?, onSalvar: (Talhao) -> Unit
                     irrigado = irrigado,
                     qualidade = qualidade.trim(),
                     obs = obs.trim(),
+                    altitudeM = altitude.trim().toIntOrNull(),
+                    sombraPct = sombra.trim().toIntOrNull()?.coerceIn(0, 100),
+                    consorcio = consorcio.trim(),
                 )
             )
         }
@@ -200,6 +231,20 @@ fun TalhaoDialog(prop: Propriedade, inicial: Talhao?, onSalvar: (Talhao) -> Unit
             Text("Irrigado")
         }
         Campo("Qualidade / classificação (opcional)", qualidade, { qualidade = it }, numerico = false)
+        Secao("Ambiente")
+        Campo("Altitude (m)", altitude, { altitude = it })
+        OutlinedButton(onClick = {
+            scope.launch {
+                val a = altitudeDaCidade(cidade)
+                if (a != null) {
+                    altitude = a.toString()
+                } else {
+                    Toast.makeText(ctx, "Não foi possível obter a altitude.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }) { Text("Usar a altitude da cidade (aproximada)") }
+        Campo("Sombreamento (% de cobertura)", sombra, { sombra = it })
+        Campo("Cultivos consorciados ou árvores de sombra (ex.: banana)", consorcio, { consorcio = it }, numerico = false)
         Campo("Observações (opcional)", obs, { obs = it }, numerico = false)
     }
 }
@@ -212,6 +257,8 @@ fun ProducaoDialog(talhao: Talhao, inicial: Producao?, onSalvar: (Producao) -> U
     var sacas by remember { mutableStateOf(if (inicial != null) num(inicial.sacas) else "") }
     var colheita by remember { mutableStateOf(inicial?.colheita ?: talhao.colheita) }
     var estimativa by remember { mutableStateOf(inicial?.estimativa ?: false) }
+    var brix by remember { mutableStateOf(inicial?.brix?.let { num(it) } ?: "") }
+    var cereja by remember { mutableStateOf(inicial?.pctCereja?.let { num(it) } ?: "") }
     var erro by remember { mutableStateOf<String?>(null) }
     Dialogo(if (inicial == null) "Registrar produção" else "Editar produção", erro, onConfirmar = {
         val s = sacas.toNum() ?: 0.0
@@ -222,8 +269,10 @@ fun ProducaoDialog(talhao: Talhao, inicial: Producao?, onSalvar: (Producao) -> U
             erro = "Informe um ano de safra válido."
         } else if (s <= 0.0) {
             erro = "Informe a quantidade em sacas."
+        } else if ((cereja.toNum() ?: 0.0) !in 0.0..100.0) {
+            erro = "A porcentagem de frutos cereja deve estar entre 0 e 100."
         } else {
-            onSalvar(Producao(inicial?.id ?: novoId(), talhao.id, variedade, ano, s, colheita, estimativa))
+            onSalvar(Producao(inicial?.id ?: novoId(), talhao.id, variedade, ano, s, colheita, estimativa, brix.toNum(), cereja.toNum()))
         }
     }, onFechar = onFechar) {
         Text("Variedade", fontWeight = FontWeight.Bold)
@@ -236,6 +285,9 @@ fun ProducaoDialog(talhao: Talhao, inicial: Producao?, onSalvar: (Producao) -> U
             Switch(checked = estimativa, onCheckedChange = { estimativa = it })
             Text("É estimativa (ainda não colhido)")
         }
+        Secao("Maturação na colheita (opcional)")
+        Campo("Brix médio dos frutos (°Brix)", brix, { brix = it })
+        Campo("Frutos cereja (%)", cereja, { cereja = it })
     }
 }
 
@@ -271,7 +323,7 @@ fun CustoDialog(prop: Propriedade, talhaoFixo: Talhao?, inicial: Custo?, onSalva
         Opcoes(CATEGORIAS_CUSTO, categoria) { categoria = it }
         if (talhaoFixo == null) SeletorTalhao(prop, talhaoId) { talhaoId = it }
         Campo("Descrição", descricao, { descricao = it }, numerico = false)
-        Campo("Data (dd/mm/aaaa)", data, { data = it }, numerico = false)
+        CampoData("Data", data) { data = it }
         Campo("Valor", valor, { valor = it })
         Text("Moeda", fontWeight = FontWeight.Bold)
         Opcoes(MOEDAS, moeda) { moeda = it }
@@ -308,7 +360,7 @@ fun AtividadeDialog(prop: Propriedade, talhaoFixo: Talhao?, inicial: Atividade?,
         Text("Tipo de atividade", fontWeight = FontWeight.Bold)
         Opcoes(TIPOS_ATIVIDADE, tipo) { tipo = it }
         if (talhaoFixo == null) SeletorTalhao(prop, talhaoId) { talhaoId = it }
-        Campo("Data (dd/mm/aaaa)", data, { data = it }, numerico = false)
+        CampoData("Data", data) { data = it }
         Campo("Descrição", descricao, { descricao = it }, numerico = false)
         Campo("Produtos utilizados (opcional)", produtos, { produtos = it }, numerico = false)
         Campo("Quantidade aplicada (opcional)", quantidade, { quantidade = it }, numerico = false)

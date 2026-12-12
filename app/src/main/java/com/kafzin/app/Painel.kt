@@ -37,7 +37,7 @@ fun Barras(titulo: String, dados: List<Pair<String, Double>>) {
 }
 
 @Composable
-fun PainelTela() {
+fun PainelResumo() {
     val ctx = LocalContext.current
     var fProp by remember { mutableStateOf("Todos") }
     var fAno by remember { mutableStateOf("Todos") }
@@ -92,12 +92,17 @@ fun PainelTela() {
     val porIrr = prodF.groupBy { if (Repo.talhao(it.talhaoId)?.irrigado == true) "Irrigado" else "Sem irrigação" }
         .map { (k, l) -> k to l.sumOf { x -> x.sacas } }.sortedByDescending { it.second }
     val anosBase = base.map { it.safra }.distinct().sortedDescending()
+    val lotesF = Repo.lotes.filter { l ->
+        (propSel == null || l.propriedadeId == propSel.id) &&
+            (fAno == "Todos" || l.safra.toString() == fAno) &&
+            (l.talhaoId?.let { it in ids } ?: true)
+    }
 
     val anosOpcoes = Repo.producoes.map { it.safra }.distinct().sortedDescending().map { it.toString() }
     val variedadesOpcoes = Repo.producoes.map { it.variedade }.distinct().sorted()
 
     Tela {
-        Titulo("Painel de indicadores")
+        Titulo("Resumo da produção")
         if (Repo.talhoes.isEmpty()) {
             Text("Cadastre propriedades, talhões e a produção para ver os indicadores aqui.")
         } else {
@@ -114,30 +119,64 @@ fun PainelTela() {
                 Campo("Cidade", fCidade, { fCidade = it }, numerico = false)
             }
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val visao = if (propSel == null) "Visão consolidada" else propSel.nome
-                    Text(visao, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Linha("Área cultivada", fmt(areaTotal, 2) + " ha")
-                    Linha("Plantas", fmt(plantasTotal.toDouble()))
-                    Linha("Produção total", fmt(sacas, 1) + " sacas")
-                    Linha("", fmt(sacas * 60, 0) + " kg")
-                    if (anoRef != null && areaRef > 0) {
-                        HorizontalDivider()
-                        Text("Produtividade (safra " + anoRef + ")", style = MaterialTheme.typography.bodySmall)
-                        Linha("Sacas por hectare", fmt(sacasRef / areaRef, 1))
-                        Linha("Quilos por hectare", fmt(sacasRef * 60 / areaRef, 0))
-                        if (plantasRef > 0) Linha("Sacas por planta", fmt(sacasPl / plantasRef, 2))
+            val visao = if (propSel == null) "Visão consolidada" else propSel.nome
+            Text(visao, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Kpi("Área cultivada", fmt(areaTotal, 2) + " ha", Modifier.weight(1f))
+                Kpi("Plantas", fmt(plantasTotal.toDouble()), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Kpi("Produção (sacas)", fmt(sacas, 1), Modifier.weight(1f))
+                Kpi("Produção (kg)", fmt(sacas * 60, 0), Modifier.weight(1f))
+            }
+            if (anoRef != null && areaRef > 0) {
+                Text("Produtividade • safra " + anoRef, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Kpi("Sacas por hectare", fmt(sacasRef / areaRef, 1), Modifier.weight(1f))
+                    Kpi("Kg por hectare", fmt(sacasRef * 60 / areaRef, 0), Modifier.weight(1f))
+                }
+                if (plantasRef > 0) Kpi("Sacas por planta", fmt(sacasPl / plantasRef, 2), Modifier.fillMaxWidth())
+            }
+            if (custosF.isNotEmpty()) {
+                Text("Custos", fontWeight = FontWeight.Bold)
+                totaisPorMoeda(custosF).forEach { (m, v) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Kpi("Total (" + m + ")", dinheiro(v, m), Modifier.weight(1f))
+                        if (areaTotal > 0) Kpi("Por hectare", dinheiro(v / areaTotal, m), Modifier.weight(1f))
                     }
-                    if (custosF.isNotEmpty()) {
-                        HorizontalDivider()
-                        totaisPorMoeda(custosF).forEach { (m, v) ->
-                            Linha("Custo total (" + m + ")", dinheiro(v, m))
-                            if (areaTotal > 0) Linha("Custo por hectare (" + m + ")", dinheiro(v / areaTotal, m))
-                            if (sacas > 0) Linha("Custo por saca (" + m + ")", dinheiro(v / sacas, m))
+                    if (sacas > 0) Kpi("Custo por saca (" + m + ")", dinheiro(v / sacas, m), Modifier.fillMaxWidth())
+                }
+            }
+
+            val vendidos = lotesF.filter { (it.vendidas ?: 0.0) > 0.0 && (it.preco ?: 0.0) > 0.0 }
+            if (lotesF.isNotEmpty()) {
+                Text("Comercialização", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Kpi("Sacas beneficiadas", fmt(lotesF.sumOf { it.sacas }, 1), Modifier.weight(1f))
+                    Kpi("Sacas vendidas", fmt(lotesF.sumOf { it.vendidas ?: 0.0 }, 1), Modifier.weight(1f))
+                }
+                vendidos.groupBy { it.moeda }.toList().sortedBy { it.first }.forEach { (m, ls) ->
+                    val receita = ls.sumOf { it.receita }
+                    val sacasVend = ls.sumOf { it.vendidas ?: 0.0 }
+                    val custoMoeda = totaisPorMoeda(custosF).firstOrNull { it.first == m }?.second
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Kpi("Receita (" + m + ")", dinheiro(receita, m), Modifier.weight(1f))
+                        Kpi("Preço médio por saca", dinheiro(receita / sacasVend, m), Modifier.weight(1f))
+                    }
+                    if (custoMoeda != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Kpi("Resultado (receita − custos)", dinheiro(receita - custoMoeda, m), Modifier.weight(1f))
+                            if (sacas > 0) {
+                                Kpi("Margem por saca", dinheiro(receita / sacasVend - custoMoeda / sacas, m), Modifier.weight(1f))
+                            }
                         }
                     }
                 }
+                Text(
+                    "O resultado compara a receita dos lotes vendidos com todos os custos do filtro; enquanto houver café sem vender, ele é parcial. " +
+                        "A margem por saca compara o preço médio de venda com o custo por saca colhida.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
 
             if (prodF.isEmpty()) {
@@ -150,6 +189,12 @@ fun PainelTela() {
 
             if (anosBase.isNotEmpty()) {
                 Text("Comparativo entre safras", fontWeight = FontWeight.Bold)
+                if (anosBase.size >= 2) {
+                    Text(
+                        "O café arábica tem bienalidade (safras fortes e fracas se alternam): compare safras alternadas.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 anosBase.forEach { ano ->
                     val pa = base.filter { it.safra == ano }
                     val s = pa.sumOf { it.sacas }
@@ -186,6 +231,22 @@ fun PainelTela() {
                     Exportador.csv(ctx, listOf(cab) + linhas, "producao_cafe.csv")
                 },
             ) { Text("Produção em planilha (CSV, abre no Excel)") }
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val cab = listOf("Propriedade", "Talhão", "Safra", "Data", "Variedade", "Processamento", "Secagem", "Umidade (%)", "Armazenamento", "Sacas", "Classificação", "Vendidas", "Preço/saca", "Moeda", "Comprador")
+                    val linhas = lotesF.map { l ->
+                        listOf(
+                            Repo.propriedade(l.propriedadeId)?.nome ?: "", Repo.talhao(l.talhaoId)?.nome ?: "",
+                            l.safra.toString(), dataBr(l.data), l.variedade, l.processo, l.secagem,
+                            if (l.umidade == null) "" else fmt(l.umidade, 1), l.armazenamento, fmt(l.sacas, 1), l.classificacao,
+                            if (l.vendidas == null) "" else fmt(l.vendidas, 1), if (l.preco == null) "" else fmt(l.preco, 2),
+                            l.moeda, l.comprador,
+                        )
+                    }
+                    Exportador.csv(ctx, listOf(cab) + linhas, "lotes_pos_colheita.csv")
+                },
+            ) { Text("Lotes e vendas em planilha (CSV)") }
             OutlinedButton(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
