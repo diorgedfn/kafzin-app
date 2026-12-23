@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import java.time.LocalDate
@@ -26,7 +27,10 @@ fun Dialogo(
     onFechar: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = onFechar, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onFechar, properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            securePolicy = if (Privacidade.bloqueioAtivo) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
+        )) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
                 Row(

@@ -68,8 +68,19 @@ object Diretorio {
         }
     }
 
+    /** Remove a lista e a cópia guardada (usado quando o usuário desativa o diretório). */
+    fun limpar() {
+        itens.clear()
+        usandoExemplo = false
+        try {
+            if (::cache.isInitialized) cache.delete()
+        } catch (e: Exception) {
+            // ignora
+        }
+    }
+
     suspend fun atualizar() {
-        if (Config.PARCEIROS_CSV_URL.isBlank()) return
+        if (Config.PARCEIROS_CSV_URL.isBlank() || !Config.PARCEIROS_CSV_URL.startsWith("https://") || !Privacidade.diretorioAtivo) return
         carregando = true
         erro = null
         try {
@@ -92,7 +103,7 @@ object Diretorio {
         c.readTimeout = 20000
         c.instanceFollowRedirects = true
         try {
-            return c.inputStream.bufferedReader().readText()
+            return lerLimitado(c, 1_000_000)
         } finally {
             c.disconnect()
         }
@@ -189,9 +200,9 @@ fun ApoioTela(sub: Int, onSub: (Int) -> Unit, cidade: String, onCidade: (String)
 @Composable
 fun ParceirosTela(cat: Categoria, cidade: String, onCidade: (String) -> Unit) {
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { Diretorio.atualizar() }
+    LaunchedEffect(Privacidade.diretorioAtivo) { Diretorio.atualizar() }
     val filtro = cidade.trim()
-    val lista = Diretorio.itens.filter {
+    val lista = (if (Privacidade.diretorioAtivo) Diretorio.itens.toList() else emptyList()).filter {
         it.categoria == cat && (filtro.isBlank() || it.cidade.contains(filtro, ignoreCase = true))
     }
     val apresentacao = when (cat) {
@@ -209,6 +220,13 @@ fun ParceirosTela(cat: Categoria, cidade: String, onCidade: (String) -> Unit) {
         Titulo(cat.rotulo)
         Text(apresentacao)
         Campo("Filtrar por cidade", cidade, onCidade, numerico = false)
+        if (!Privacidade.diretorioAtivo) {
+            Text(
+                "O diretório de parceiros está desativado. Ao ativar, o app baixa a lista pública de profissionais, lojas e bancos (o serviço recebe seu endereço IP).",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onClick = { Privacidade.definirDiretorio(true) }) { Text("Ativar o diretório") }
+        }
 
         if (Diretorio.usandoExemplo) {
             Text(
@@ -231,14 +249,14 @@ fun ParceirosTela(cat: Categoria, cidade: String, onCidade: (String) -> Unit) {
                     if (p.descricao.isNotBlank()) Text(p.descricao, style = MaterialTheme.typography.bodySmall)
                     if (p.cidade.isNotBlank()) Text(p.cidade, style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (p.whatsapp.isNotBlank()) {
+                        if (numeroValido(p.whatsapp)) {
                             Button(onClick = {
                                 val numero = p.whatsapp.filter { it.isDigit() }
                                 val msg = Uri.encode("Olá! Vim pelo app Kafzin.")
                                 abrir(ctx, "https://wa.me/" + numero + "?text=" + msg)
                             }) { Text("WhatsApp") }
                         }
-                        if (p.email.isNotBlank()) {
+                        if (emailValido(p.email)) {
                             OutlinedButton(onClick = { abrir(ctx, "mailto:" + p.email) }) { Text("E-mail") }
                         }
                     }
@@ -266,3 +284,8 @@ fun ParceirosTela(cat: Categoria, cidade: String, onCidade: (String) -> Unit) {
         }
     }
 }
+
+/** Dados de parceiros vêm de uma planilha externa: valida antes de montar links. */
+fun numeroValido(txt: String): Boolean = txt.filter { it.isDigit() }.length in 10..15
+
+fun emailValido(txt: String): Boolean = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(txt.trim())

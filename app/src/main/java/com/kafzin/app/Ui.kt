@@ -49,7 +49,15 @@ fun KafzinTheme(content: @Composable () -> Unit) {
 }
 
 // ---------- Utilidades ----------
+private val ESQUEMAS_PERMITIDOS = setOf("https", "mailto", "geo", "tel")
+
+/** Abre um link em outro app, somente com esquemas seguros (https, mailto, geo, tel). */
 fun abrir(ctx: Context, uri: String) {
+    val esquema = try { Uri.parse(uri).scheme?.lowercase() } catch (e: Exception) { null }
+    if (esquema == null || esquema !in ESQUEMAS_PERMITIDOS) {
+        Toast.makeText(ctx, "Link não permitido", Toast.LENGTH_SHORT).show()
+        return
+    }
     try {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
     } catch (e: Exception) {

@@ -27,6 +27,20 @@ object Exportador {
 
     private fun aspas(c: String): String = "\"" + c.replace("\"", "\"\"") + "\""
 
+    fun json(ctx: Context, texto: String, nome: String) {
+        val f = arquivo(ctx, nome)
+        f.writeText(texto, Charsets.UTF_8)
+        compartilhar(ctx, f, "application/json")
+    }
+
+    fun limparTodos(ctx: Context) {
+        try {
+            File(ctx.cacheDir, "exports").listFiles()?.forEach { it.delete() }
+        } catch (e: Exception) {
+            // ignora
+        }
+    }
+
     fun csv(ctx: Context, linhas: List<List<String>>, nome: String) {
         val f = arquivo(ctx, nome)
         val txt = linhas.joinToString("\r\n") { l -> l.joinToString(";") { aspas(it) } }

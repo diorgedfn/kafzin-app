@@ -128,7 +128,7 @@ fun IndicadoresConteudo(talhoes: List<Talhao>, props: List<Propriedade>, safra: 
     val consorcios = talhoes.map { it.consorcio.trim() }.filter { it.isNotBlank() }.distinct()
     val cidadeRef = props.firstOrNull { it.cidade.isNotBlank() }?.cidade ?: ""
     var agro by remember(cidadeRef) { mutableStateOf<AgroClima?>(null) }
-    LaunchedEffect(cidadeRef) {
+    LaunchedEffect(cidadeRef, Privacidade.climaAtivo) {
         agro = if (cidadeRef.isBlank()) null else try { AgroClimaApi.carregar(cidadeRef) } catch (e: Exception) { null }
     }
 
@@ -177,7 +177,7 @@ fun IndicadoresConteudo(talhoes: List<Talhao>, props: List<Propriedade>, safra: 
     // ----- macroeconomia (APIs) -----
     var usd by remember { mutableStateOf<Cotacao?>(null) }
     var juros by remember { mutableStateOf<Pair<Double?, Double?>?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(Privacidade.mercadoAtivo) {
         usd = try { CambioApi.dolar() } catch (e: Exception) { null }
         juros = try { MacroApi.indicadores() } catch (e: Exception) { null }
     }
@@ -261,7 +261,7 @@ fun IndicadoresConteudo(talhoes: List<Talhao>, props: List<Propriedade>, safra: 
             Nota(selo(a.chuvaMm in 1200.0..1800.0) + "Chuva de " + fmt(a.chuvaMm, 0) + " mm (referência: 1.200 a 1.800 mm por ano)")
             Nota(selo(a.tempMedia in 19.0..21.0) + "Temperatura média de " + f1(a.tempMedia) + " °C (referência: 19 a 21 °C)")
         } else if (cidadeRef.isNotBlank()) {
-            Nota("Carregando o clima de " + cidadeRef + "…")
+            Nota(if (Privacidade.climaAtivo) "Carregando o clima de " + cidadeRef + "…" else "Dados de clima desativados em Privacidade e segurança.")
         }
         Nota("Faixas de referência para o arábica: Embrapa (altitude e chuva) e ESALQ/USP (temperatura). Variedades e manejo permitem cultivo fora delas; use como orientação.")
     }
@@ -350,7 +350,7 @@ fun IndicadoresConteudo(talhoes: List<Talhao>, props: List<Propriedade>, safra: 
         val c = usd
         val j = juros
         if (c == null && j == null) {
-            Nota("Carregando dados do dólar, juros e inflação…")
+            Nota(if (Privacidade.mercadoAtivo) "Carregando dados do dólar, juros e inflação…" else "Dados de mercado desativados em Privacidade e segurança.")
         }
         if (c != null) Par("Dólar", "R$ " + fmt(c.valor, 2), "Variação do dia", (if (c.variacaoPct >= 0) "+" else "") + fmt(c.variacaoPct, 2) + "%")
         if (j != null) Par("Meta Selic", if (j.first == null) "—" else fmt(j.first ?: 0.0, 2) + "% a.a.", "IPCA em 12 meses", if (j.second == null) "—" else fmt(j.second ?: 0.0, 2) + "%")

@@ -79,6 +79,7 @@ private object PrevisaoCache {
 
 /** Previsão de 7 dias da cidade, com cache de 30 minutos. */
 suspend fun obterPrevisao(nomeCidade: String): Previsao? {
+    if (!Privacidade.climaAtivo) return null
     val agora = System.currentTimeMillis()
     val guardado = PrevisaoCache.dado
     if (guardado != null && PrevisaoCache.cidade == nomeCidade && agora - PrevisaoCache.quando < 30 * 60 * 1000L) {

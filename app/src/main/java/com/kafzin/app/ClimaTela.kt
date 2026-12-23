@@ -25,6 +25,10 @@ fun ClimaTela(cidade: String, onCidade: (String) -> Unit) {
     var prev by remember { mutableStateOf<Previsao?>(null) }
 
     suspend fun buscar(nome: String) {
+        if (!Privacidade.climaAtivo) {
+            erro = "O clima está desativado. Ative em Privacidade e segurança."
+            return
+        }
         carregando = true
         erro = null
         try {

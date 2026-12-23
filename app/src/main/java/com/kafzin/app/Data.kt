@@ -233,7 +233,8 @@ object Repo {
         arquivo = File(ctx.filesDir, "dados.json")
         try {
             if (!arquivo.exists()) return
-            val o = JSONObject(arquivo.readText())
+            val bruto = arquivo.readText()
+            val o = JSONObject(Cofre.decifrar(bruto))
             o.optJSONObject("produtor")?.let { produtor = lerProdutor(it) }
             lista(o, "propriedades").forEach { propriedades.add(lerPropriedade(it)) }
             lista(o, "talhoes").forEach { talhoes.add(lerTalhao(it)) }
@@ -243,28 +244,80 @@ object Repo {
             lista(o, "monitoramentos").forEach { monitoramentos.add(lerMonitoramento(it)) }
             lista(o, "lotes").forEach { lotes.add(lerLote(it)) }
             lista(o, "analises").forEach { analises.add(lerAnalise(it)) }
+            if (!bruto.startsWith(Cofre.PREFIXO)) salvar() // migra arquivo antigo para o formato criptografado
         } catch (e: Exception) {
-            // arquivo ilegível: começa vazio
+            // Não conseguiu ler (ex.: chave perdida): guarda o arquivo para análise e começa vazio
+            try {
+                if (arquivo.exists()) arquivo.renameTo(File(arquivo.parentFile, "dados.json.ilegivel"))
+            } catch (e2: Exception) {
+                // ignora
+            }
+            Aviso.msg = "Não foi possível ler os dados salvos."
         }
     }
 
+    private fun montar(): JSONObject {
+        val o = JSONObject()
+        o.put("versao", 2)
+        o.put("produtor", jsonDe(produtor))
+        o.put("propriedades", arr(propriedades.map { jsonDe(it) }))
+        o.put("talhoes", arr(talhoes.map { jsonDe(it) }))
+        o.put("producoes", arr(producoes.map { jsonDe(it) }))
+        o.put("custos", arr(custos.map { jsonDe(it) }))
+        o.put("atividades", arr(atividades.map { jsonDe(it) }))
+        o.put("monitoramentos", arr(monitoramentos.map { jsonDe(it) }))
+        o.put("lotes", arr(lotes.map { jsonDe(it) }))
+        o.put("analises", arr(analises.map { jsonDe(it) }))
+        return o
+    }
+
+    /** Todos os dados do usuário em JSON (direito de acesso e portabilidade, LGPD art. 18). */
+    fun exportarJson(): String = montar().toString(2)
+
     private fun salvar(msg: String = "") {
         try {
-            val o = JSONObject()
-            o.put("produtor", jsonDe(produtor))
-            o.put("propriedades", arr(propriedades.map { jsonDe(it) }))
-            o.put("talhoes", arr(talhoes.map { jsonDe(it) }))
-            o.put("producoes", arr(producoes.map { jsonDe(it) }))
-            o.put("custos", arr(custos.map { jsonDe(it) }))
-            o.put("atividades", arr(atividades.map { jsonDe(it) }))
-            o.put("monitoramentos", arr(monitoramentos.map { jsonDe(it) }))
-            o.put("lotes", arr(lotes.map { jsonDe(it) }))
-            o.put("analises", arr(analises.map { jsonDe(it) }))
-            arquivo.writeText(o.toString())
+            val texto = montar().toString()
+            val conteudo = try {
+                Cofre.cifrar(texto).also { Privacidade.criptografiaOk = true }
+            } catch (e: Exception) {
+                Privacidade.criptografiaOk = false
+                texto
+            }
+            val tmp = File(arquivo.parentFile, "dados.tmp")
+            tmp.writeText(conteudo)
+            if (!tmp.renameTo(arquivo)) {
+                arquivo.writeText(conteudo)
+                tmp.delete()
+            }
             if (msg.isNotBlank()) Aviso.msg = msg
         } catch (e: Exception) {
             // falha de gravação: mantém em memória
         }
+    }
+
+    /** Apaga tudo o que o app guarda no aparelho (direito de eliminação). */
+    fun apagarTudo(ctx: Context) {
+        propriedades.clear()
+        talhoes.clear()
+        producoes.clear()
+        custos.clear()
+        atividades.clear()
+        monitoramentos.clear()
+        lotes.clear()
+        analises.clear()
+        produtor = Produtor()
+        try {
+            arquivo.delete()
+            File(arquivo.parentFile, "dados.tmp").delete()
+            File(arquivo.parentFile, "dados.json.ilegivel").delete()
+        } catch (e: Exception) {
+            // ignora
+        }
+        Diretorio.limpar()
+        Exportador.limparTodos(ctx)
+        Cofre.removerChave()
+        Privacidade.limpar()
+        Aviso.msg = "Dados apagados"
     }
 
     // ----- consultas -----

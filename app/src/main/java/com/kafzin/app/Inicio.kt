@@ -20,7 +20,7 @@ private val LINKS = listOf(
 )
 
 @Composable
-fun InicioTela(onIr: (Int) -> Unit, onApoio: (Int) -> Unit, onCalc: () -> Unit, onGuia: () -> Unit) {
+fun InicioTela(onIr: (Int) -> Unit, onApoio: (Int) -> Unit, onCalc: () -> Unit, onGuia: () -> Unit, onPriv: () -> Unit) {
     val ctx = LocalContext.current
     var editarPerfil by remember { mutableStateOf(false) }
     var mostrarBiblioteca by remember { mutableStateOf(false) }
@@ -37,6 +37,8 @@ fun InicioTela(onIr: (Int) -> Unit, onApoio: (Int) -> Unit, onCalc: () -> Unit, 
 
     Tela {
         Titulo(if (nome.isBlank()) "Olá, produtor! ☕" else "Olá, " + nome + "! ☕")
+
+        BannerPrecoCafe()
 
         BannerClima(cidadeClima, onAbrirClima = { onIr(3) }, onCadastrar = { onIr(1) })
 
@@ -100,9 +102,12 @@ fun InicioTela(onIr: (Int) -> Unit, onApoio: (Int) -> Unit, onCalc: () -> Unit, 
             Acao("Financiamento", Icons.Default.Info, Modifier.weight(1f)) { onApoio(2) }
             Acao("Meu perfil", Icons.Default.Person, Modifier.weight(1f)) { editarPerfil = true }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Acao("Privacidade e segurança", Icons.Default.Info, Modifier.weight(1f)) { onPriv() }
+            Spacer(Modifier.weight(1f))
+        }
 
         Secao("Mercado")
-        BannerCafe()
         BannerCambio()
         BannerMacro()
 

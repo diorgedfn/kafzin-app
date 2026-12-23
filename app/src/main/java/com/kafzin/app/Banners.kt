@@ -20,8 +20,8 @@ fun BannerClima(cidade: String, onAbrirClima: () -> Unit, onCadastrar: () -> Uni
     var carregando by remember(cidade) { mutableStateOf(cidade.isNotBlank()) }
     var falhou by remember(cidade) { mutableStateOf(false) }
 
-    LaunchedEffect(cidade) {
-        if (cidade.isNotBlank()) {
+    LaunchedEffect(cidade, Privacidade.climaAtivo) {
+        if (cidade.isNotBlank() && Privacidade.climaAtivo) {
             carregando = true
             falhou = false
             try {
@@ -39,7 +39,10 @@ fun BannerClima(cidade: String, onAbrirClima: () -> Unit, onCadastrar: () -> Uni
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("🌦️ Clima da sua propriedade", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             val p = previsao
-            if (cidade.isBlank()) {
+            if (!Privacidade.climaAtivo) {
+                Text("A previsão está desativada. Ative em Privacidade e segurança para ver o clima e os alertas de geada e chuva.", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { Privacidade.definirClima(true) }) { Text("Ativar clima e alertas") }
+            } else if (cidade.isBlank()) {
                 Text("Cadastre uma propriedade para ver a previsão e os alertas de geada e chuva forte aqui.")
                 Button(onClick = onCadastrar) { Text("Cadastrar propriedade") }
             } else if (carregando) {
@@ -76,6 +79,7 @@ object CambioApi {
     private var quando: Long = 0L
 
     suspend fun dolar(): Cotacao? = withContext(Dispatchers.IO) {
+        if (!Privacidade.mercadoAtivo) return@withContext null
         val agora = System.currentTimeMillis()
         val guardado = cache
         if (guardado != null && agora - quando < 10 * 60 * 1000L) {
@@ -103,7 +107,7 @@ object CambioApi {
 @Composable
 fun BannerCambio() {
     var cot by remember { mutableStateOf<Cotacao?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(Privacidade.mercadoAtivo) {
         try {
             cot = CambioApi.dolar()
         } catch (e: Exception) {

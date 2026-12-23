@@ -41,6 +41,7 @@ object MacroApi {
 
     /** Retorna (Selic meta, IPCA 12 meses), com cache de 6 horas. */
     suspend fun indicadores(): Pair<Double?, Double?> = withContext(Dispatchers.IO) {
+        if (!Privacidade.mercadoAtivo) return@withContext Pair(null, null)
         val agora = System.currentTimeMillis()
         if ((selic != null || ipca12 != null) && agora - quando < 6 * 60 * 60 * 1000L) {
             return@withContext Pair(selic, ipca12)
@@ -57,7 +58,7 @@ object MacroApi {
 @Composable
 fun BannerMacro() {
     var dados by remember { mutableStateOf<Pair<Double?, Double?>?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(Privacidade.mercadoAtivo) {
         dados = try { MacroApi.indicadores() } catch (e: Exception) { null }
     }
     val d = dados
@@ -92,11 +93,13 @@ private fun buscarLocal(nome: String): Triple<String, Pair<Double, Double>, Doub
 
 /** Altitude aproximada da cidade (do serviço de geocodificação), em metros. */
 suspend fun altitudeDaCidade(nome: String): Int? = withContext(Dispatchers.IO) {
+    if (!Privacidade.climaAtivo) return@withContext null
     try { buscarLocal(nome)?.third?.let { Math.round(it).toInt() } } catch (e: Exception) { null }
 }
 
 object AgroClimaApi {
     suspend fun carregar(nome: String): AgroClima? = withContext(Dispatchers.IO) {
+        if (!Privacidade.climaAtivo) return@withContext null
         val local = buscarLocal(nome) ?: return@withContext null
         val lat = local.second.first
         val lon = local.second.second
